@@ -9,7 +9,12 @@ struct Note: Identifiable, Codable, Hashable {
     var drawingData: Data
     var updatedAt: Date
 
-    init(id: UUID = UUID(), title: String = "新規ノート", drawingData: Data = Data(), updatedAt: Date = Date()) {
+    init(
+        id: UUID = UUID(),
+        title: String = "新規ノート",
+        drawingData: Data = Data(),
+        updatedAt: Date = Date()
+    ) {
         self.id = id
         self.title = title
         self.drawingData = drawingData
@@ -71,7 +76,8 @@ class NoteStore {
         notes[index].updatedAt = Date()
         save()
     }
-    //JSON形式で保存
+
+    // JSON形式で保存
     private func save() {
         do {
             let encoded = try JSONEncoder().encode(notes)
@@ -176,18 +182,6 @@ final class CanvasController {
     func redo() {
         canvasView?.undoManager?.redo()
     }
-
-    func debugSnapshot() -> (image: UIImage, summary: String)? {
-        guard let canvasView, !canvasView.bounds.isEmpty else { return nil }
-        let image = canvasView.drawing.image(from: canvasView.bounds, scale: 2.0)
-        let summary = """
-        strokes: \(canvasView.drawing.strokes.count)
-        bounds: \(canvasView.bounds)
-        contentSize: \(canvasView.contentSize)
-        drawingBounds: \(canvasView.drawing.bounds)
-        """
-        return (image, summary)
-    }
 }
 
 // 4. メイン画面（独自ヘッダー＋ハンバーガーメニュー＋全画面キャンバス）
@@ -208,11 +202,6 @@ struct ContentView: View {
     @State private var isPaletteExpanded: Bool = true
     @State private var showToolOptions: Bool = false
     @State private var canvasController = CanvasController()
-
-    // 切り分け用（原因が分かり次第削除してOK）
-    @State private var showDebugPreview: Bool = false
-    @State private var debugImage: UIImage?
-    @State private var debugSummary: String = ""
 
     private var currentNote: Note? {
         guard let selectedID = store.selectedNoteID else { return nil }
@@ -269,35 +258,6 @@ struct ContentView: View {
             titleText = currentNote?.title ?? ""
             isTitleFocused = false
         }
-        .sheet(isPresented: $showDebugPreview) {
-            VStack(spacing: 12) {
-                Text("保存データの画像確認")
-                    .font(.headline)
-                Text("ここに左下の線が見えていれば、保存は正常で表示だけの問題です")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                if let debugImage {
-                    Image(uiImage: debugImage)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: .infinity, maxHeight: 420)
-                        .background(Color(.systemBackground))
-                        .border(Color.gray.opacity(0.4))
-                }
-                Text(debugSummary)
-                    .font(.system(.caption, design: .monospaced))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(8)
-                    .background(Color(.secondarySystemBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                Button("閉じる") {
-                    showDebugPreview = false
-                }
-                .buttonStyle(.borderedProminent)
-            }
-            .padding()
-        }
     }
 
     private var topHeaderBar: some View {
@@ -339,24 +299,6 @@ struct ContentView: View {
 
             Spacer()
 
-            // 一時確認ボタン：内部の描画データを画像化して確認する
-            Button {
-                isTitleFocused = false
-                if let snapshot = canvasController.debugSnapshot() {
-                    debugImage = snapshot.image
-                    debugSummary = snapshot.summary
-                    showDebugPreview = true
-                }
-            } label: {
-                Image(systemName: "photo")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 40, height: 40)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("保存データを確認")
-
             Button {
                 isTitleFocused = false
                 store.addNote()
@@ -389,11 +331,6 @@ struct ContentView: View {
                     }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(
-                    Rectangle()
-                        .strokeBorder(Color.red, lineWidth: 4)
-                        .allowsHitTesting(false)
-                )
 
                 CompactToolListView(
                     selectedTool: $selectedTool,
@@ -674,7 +611,7 @@ struct CompactToolListView: View {
     }
 }
 
-// 6. 表示完了後に drawing を読み込み、内部タイルを強制更新する VC
+// 6. 表示完了後に drawing を読み込み、内部タイルを安定表示するコントローラー
 final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
     let canvasView = PKCanvasView()
     var onDrawingChange: ((Data) -> Void)?
@@ -759,10 +696,10 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
             return
         }
         pendingDrawing = nil
-        applyDrawing(data: pending.data, noteID: pending.noteID)
+        applyDrawing(data: pending.data)
     }
 
-    private func applyDrawing(data: Data, noteID: UUID) {
+    private func applyDrawing(data: Data) {
         isProgrammaticUpdate = true
         let drawing = data.isEmpty ? PKDrawing() : ((try? PKDrawing(data: data)) ?? PKDrawing())
         lastLaidOutSize = canvasView.bounds.size
@@ -772,9 +709,7 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
         canvasView.undoManager?.removeAllActions()
         isProgrammaticUpdate = false
 
-        print("[Load] note=\(noteID) strokes=\(drawing.strokes.count) drawingBounds=\(drawing.bounds) canvasBounds=\(canvasView.bounds) bytes=\(data.count)")
-
-        // 表示確定後の次フレームで、回転時と同じく内部タイルの再計算を促す
+        // 表示確定後の次フレームで、内部タイルの再計算を促す
         Task { @MainActor [weak self] in
             await Task.yield()
             self?.forceTileRefresh()
@@ -814,13 +749,11 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         guard !isProgrammaticUpdate, pendingDrawing == nil else { return }
-        let data = canvasView.drawing.dataRepresentation()
-        let lastBounds = canvasView.drawing.strokes.last?.renderBounds ?? .zero
-        print("[Draw] strokes=\(canvasView.drawing.strokes.count) lastBounds=\(lastBounds) canvasBounds=\(canvasView.bounds) contentSize=\(canvasView.contentSize) bytes=\(data.count)")
-        onDrawingChange?(data)
+        onDrawingChange?(canvasView.drawing.dataRepresentation())
     }
 }
 
+// 7. SwiftUI と CanvasViewController をつなぐラッパー
 struct CanvasView: UIViewControllerRepresentable {
     let noteID: UUID
     let drawingData: Data
