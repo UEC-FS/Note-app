@@ -391,7 +391,7 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(
                     Rectangle()
-                        .stroke(Color.red.opacity(0.5), lineWidth: 1)
+                        .strokeBorder(Color.red, lineWidth: 4)
                         .allowsHitTesting(false)
                 )
 
