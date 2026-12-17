@@ -13,9 +13,10 @@ struct NoteEditorView: View {
     @State private var toolWidths: [DrawingTool: CGFloat] = [
         .pen: 4,
         .marker: 18,
-        .pencil: 3
+        .pencil: 3,
+        .eraser: 20
     ]
-    @State private var eraserMode: EraserMode = .vector
+    @State private var eraserMode: EraserMode = .bitmap
     @State private var isPaletteExpanded: Bool = true
     @State private var showToolOptions: Bool = false
     @State private var canvasController = CanvasController()
@@ -25,18 +26,22 @@ struct NoteEditorView: View {
         return store.notes.first(where: { $0.id == selectedID })
     }
 
+private var defaultWidth: CGFloat {
+        selectedTool == .eraser ? 20 : 4
+    }
+
     private var currentToolState: ToolState {
         ToolState(
             tool: selectedTool,
             color: selectedColor,
-            width: toolWidths[selectedTool] ?? 4,
+            width: toolWidths[selectedTool] ?? defaultWidth,
             eraserMode: eraserMode
         )
     }
 
     private var currentWidthBinding: Binding<CGFloat> {
         Binding(
-            get: { toolWidths[selectedTool] ?? 4 },
+            get: { toolWidths[selectedTool] ?? defaultWidth },
             set: { toolWidths[selectedTool] = $0 }
         )
     }

@@ -57,7 +57,7 @@ struct ToolState: Equatable {
     var tool: DrawingTool = .pen
     var color: Color = .black
     var width: CGFloat = 4
-    var eraserMode: EraserMode = .vector
+    var eraserMode: EraserMode = .bitmap
 
     func makePKTool() -> PKTool {
         let uiColor = UIColor(color)
@@ -69,7 +69,11 @@ struct ToolState: Equatable {
         case .pencil:
             return PKInkingTool(.pencil, color: uiColor, width: width)
         case .eraser:
-            return PKEraserTool(eraserMode.pkType)
+            if eraserMode == .bitmap {
+                return PKEraserTool(.bitmap, width: width)
+            } else {
+                return PKEraserTool(.vector)
+            }
         case .lasso:
             return PKLassoTool()
         }

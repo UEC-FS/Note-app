@@ -115,13 +115,41 @@ struct CompactToolListView: View {
             Text(selectedTool.title)
                 .font(.headline)
 
-            if selectedTool == .eraser {
+if selectedTool == .eraser {
                 Picker("消しゴムの種類", selection: $eraserMode) {
                     ForEach(EraserMode.allCases) { mode in
                         Text(mode.title).tag(mode)
                     }
                 }
                 .pickerStyle(.segmented)
+
+                if eraserMode == .bitmap {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("太さ")
+                                .font(.subheadline)
+                            Spacer()
+                            Text("\(Int(lineWidth)) pt")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Slider(value: $lineWidth, in: 4...60, step: 1)
+
+                        // 消しゴムサイズの目安プレビュー
+                        Circle()
+                            .fill(Color.primary.opacity(0.08))
+                            .overlay(
+                                Circle()
+                                    .stroke(Color.primary.opacity(0.4), lineWidth: 1)
+                            )
+                            .frame(width: lineWidth, height: lineWidth)
+                            .frame(maxWidth: .infinity, minHeight: 60)
+                    }
+                } else {
+                    Text("触れた線（一筆書き）を丸ごと消します")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             } else if selectedTool == .lasso {
                 Text("囲んだ手書き線を移動・コピーできます")
                     .font(.caption)
