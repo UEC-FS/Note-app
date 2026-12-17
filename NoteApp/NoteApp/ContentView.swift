@@ -245,7 +245,7 @@ struct ContentView: View {
                 Divider()
                 canvasArea
             }
-            .ignoresSafeArea(.keyboard, edges: .bottom)
+            .ignoresSafeArea([.container, .keyboard], edges: .bottom)
 
             if isMenuOpen {
                 Color.black.opacity(0.25)
