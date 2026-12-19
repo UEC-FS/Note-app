@@ -43,6 +43,14 @@ class NoteStore {
         save()
     }
 
+    func deleteNote(id: UUID) {
+        notes.removeAll { $0.id == id }
+        if selectedNoteID == id {
+            selectedNoteID = notes.first?.id
+        }
+        save()
+    }
+
     func updateDrawing(for id: UUID, data: Data) {
         guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
         notes[index].drawingData = data

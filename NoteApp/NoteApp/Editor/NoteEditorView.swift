@@ -3,6 +3,7 @@ import SwiftUI
 // ノート編集画面（上部バー＋キャンバス＋ツールリスト＋ハンバーガーメニュー）
 struct NoteEditorView: View {
     let store: NoteStore
+    var onBackToHome: () -> Void = {}
 
     @State private var isMenuOpen: Bool = false
     @State private var titleText: String = ""
@@ -84,21 +85,20 @@ private var defaultWidth: CGFloat {
 
     private var topHeaderBar: some View {
         HStack(spacing: 12) {
-            Button {
+Button {
                 isTitleFocused = false
                 showToolOptions = false
-                withAnimation(.easeInOut(duration: 0.25)) {
-                    isMenuOpen.toggle()
-                }
+                isMenuOpen = false
+                onBackToHome()
             } label: {
-                Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 20, weight: .semibold))
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(.primary)
                     .frame(width: 40, height: 40)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("ノート一覧を開く")
+            .accessibilityLabel("ホームに戻る")
 
             Spacer()
 
