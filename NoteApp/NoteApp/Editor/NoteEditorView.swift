@@ -2,6 +2,24 @@ import SwiftUI
 
 // ノート編集画面（上部バー＋キャンバス＋ツールリスト＋ハンバーガーメニュー）
 struct NoteEditorView: View {
+    private enum PageSlideDirection {
+        case forward
+        case backward
+    }
+
+    @State private var currentPageIndex: Int = 0
+    @State private var slideDirection: PageSlideDirection = .forward
+    @State private var isSwitchingPage: Bool = false
+
+    private var safePageIndex: Int {
+        guard let note = currentNote, !note.pages.isEmpty else { return 0 }
+        return min(max(currentPageIndex, 0), note.pages.count - 1)
+    }
+
+    private var currentPage: NotePage? {
+        guard let note = currentNote, !note.pages.isEmpty else { return nil }
+        return note.pages[safePageIndex]
+    }
     let store: NoteStore
     var onBackToHome: () -> Void = {}
 
@@ -80,12 +98,13 @@ private var defaultWidth: CGFloat {
         .onChange(of: store.selectedNoteID) { _, _ in
             titleText = currentNote?.title ?? ""
             isTitleFocused = false
+            currentPageIndex = 0
         }
     }
 
     private var topHeaderBar: some View {
         HStack(spacing: 12) {
-Button {
+            Button {
                 isTitleFocused = false
                 showToolOptions = false
                 isMenuOpen = false
@@ -141,18 +160,37 @@ Button {
 
     @ViewBuilder
     private var canvasArea: some View {
-        if let note = currentNote {
+        if let note = currentNote, let page = currentPage {
+            let noteID = note.id
+            let pageID = page.id
+
             ZStack(alignment: .trailing) {
-                CanvasView(
-                    noteID: note.id,
-                    drawingData: note.drawingData,
-                    toolState: currentToolState,
-                    controller: canvasController,
-                    onDrawingChange: { newData in
-                        store.updateDrawing(for: note.id, data: newData)
-                    }
-                )
+                ZStack {
+                    CanvasView(
+                        noteID: pageID,
+                        drawingData: page.drawingData,
+                        toolState: currentToolState,
+                        controller: canvasController,
+                        onDrawingChange: { newData in
+                            store.updateDrawing(for: noteID, pageID: pageID, data: newData)
+                        },
+                        onSwipeLeft: {
+                            goToNextOrAddPage(in: note)
+                        },
+                        onSwipeRight: {
+                            goToPreviousPage()
+                        }
+                    )
+                    .id(pageID)
+                    .transition(
+                        .asymmetric(
+                            insertion: .move(edge: slideDirection == .forward ? .trailing : .leading),
+                            removal: .move(edge: slideDirection == .forward ? .leading : .trailing)
+                        )
+                    )
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
 
                 CompactToolListView(
                     selectedTool: $selectedTool,
@@ -165,6 +203,10 @@ Button {
                     onRedo: { canvasController.redo() }
                 )
                 .padding(.trailing, 12)
+            }
+            .overlay(alignment: .bottom) {
+                pageIndicator(for: note)
+                    .padding(.bottom, 12)
             }
         } else {
             ContentUnavailableView {
@@ -182,6 +224,89 @@ Button {
     private func closeMenu() {
         withAnimation(.easeInOut(duration: 0.25)) {
             isMenuOpen = false
+        }
+    }
+
+    private func pageIndicator(for note: Note) -> some View {
+        let index = safePageIndex
+        let total = note.pages.count
+        let isFirstPage = index == 0
+        let isLastPage = index >= total - 1
+
+        return HStack(spacing: 12) {
+            Button {
+                goToPreviousPage()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.caption.weight(.semibold))
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isFirstPage)
+            .opacity(isFirstPage ? 0.35 : 1)
+            .accessibilityLabel("前のページ")
+
+            Text("\(index + 1) / \(total)")
+                .font(.caption.monospacedDigit().weight(.medium))
+                .foregroundStyle(.primary)
+
+            Button {
+                goToNextOrAddPage(in: note)
+            } label: {
+                Image(systemName: isLastPage ? "plus" : "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isLastPage ? "ページを追加" : "次のページ")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(
+            Capsule()
+                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.08), radius: 6, x: 0, y: 2)
+    }
+
+    private func goToNextOrAddPage(in note: Note) {
+        guard !isSwitchingPage else { return }
+        isTitleFocused = false
+        showToolOptions = false
+        slideDirection = .forward
+
+        let index = safePageIndex
+        isSwitchingPage = true
+        withAnimation(.easeInOut(duration: 0.25)) {
+            if index + 1 < note.pages.count {
+                currentPageIndex = index + 1
+            } else if let newIndex = store.addPage(to: note.id) {
+                currentPageIndex = newIndex
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            isSwitchingPage = false
+        }
+    }
+
+    private func goToPreviousPage() {
+        guard !isSwitchingPage else { return }
+        let index = safePageIndex
+        guard index > 0 else { return }
+
+        isTitleFocused = false
+        showToolOptions = false
+        slideDirection = .backward
+
+        isSwitchingPage = true
+        withAnimation(.easeInOut(duration: 0.25)) {
+            currentPageIndex = index - 1
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            isSwitchingPage = false
         }
     }
 }

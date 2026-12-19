@@ -51,9 +51,32 @@ class NoteStore {
         save()
     }
 
+    @discardableResult
+    func addPage(to noteID: UUID) -> Int? {
+        guard let index = notes.firstIndex(where: { $0.id == noteID }) else { return nil }
+        notes[index].pages.append(NotePage())
+        notes[index].updatedAt = Date()
+        save()
+        return notes[index].pages.count - 1
+    }
+
+    func updateDrawing(for noteID: UUID, pageID: UUID, data: Data) {
+        guard let noteIndex = notes.firstIndex(where: { $0.id == noteID }),
+              let pageIndex = notes[noteIndex].pages.firstIndex(where: { $0.id == pageID }) else {
+            return
+        }
+        notes[noteIndex].pages[pageIndex].drawingData = data
+        notes[noteIndex].updatedAt = Date()
+        save()
+    }
+
+    // 互換用（1ページ目を更新）
     func updateDrawing(for id: UUID, data: Data) {
         guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
-        notes[index].drawingData = data
+        if notes[index].pages.isEmpty {
+            notes[index].pages = [NotePage()]
+        }
+        notes[index].pages[0].drawingData = data
         notes[index].updatedAt = Date()
         save()
     }

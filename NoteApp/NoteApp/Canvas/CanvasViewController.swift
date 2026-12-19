@@ -5,6 +5,8 @@ import PencilKit
 final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
     let canvasView = PKCanvasView()
     var onDrawingChange: ((Data) -> Void)?
+    var onSwipeLeft: (() -> Void)?
+    var onSwipeRight: (() -> Void)?
 
     private(set) var currentNoteID: UUID?
     private var currentToolState: ToolState?
@@ -19,6 +21,7 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
 
         canvasView.translatesAutoresizingMaskIntoConstraints = false
         canvasView.drawingPolicy = .anyInput
+        setupPageSwipeGestures()
         canvasView.backgroundColor = .systemBackground
         canvasView.delegate = self
         canvasView.contentInsetAdjustmentBehavior = .never
@@ -140,5 +143,48 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         guard !isProgrammaticUpdate, pendingDrawing == nil else { return }
         onDrawingChange?(canvasView.drawing.dataRepresentation())
+    }
+    private func setupPageSwipeGestures() {
+        // Apple Pencil専用(.pencilOnly)なら指1本スワイプ、
+        // 指でも描ける設定(.anyInput)のままなら描画と干渉しないよう指2本スワイプにする
+        let requiredTouches = (canvasView.drawingPolicy == .pencilOnly) ? 1 : 2
+
+        let swipeLeft = UISwipeGestureRecognizer(target: self, action: #selector(handlePageSwipe(_:)))
+        swipeLeft.direction = .left
+        swipeLeft.numberOfTouchesRequired = requiredTouches
+        swipeLeft.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        swipeLeft.cancelsTouchesInView = false
+        swipeLeft.delegate = self
+
+        let swipeRight = UISwipeGestureRecognizer(target: self, action: #selector(handlePageSwipe(_:)))
+        swipeRight.direction = .right
+        swipeRight.numberOfTouchesRequired = requiredTouches
+        swipeRight.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        swipeRight.cancelsTouchesInView = false
+        swipeRight.delegate = self
+
+        view.addGestureRecognizer(swipeLeft)
+        view.addGestureRecognizer(swipeRight)
+    }
+
+    @objc private func handlePageSwipe(_ gesture: UISwipeGestureRecognizer) {
+        guard gesture.state == .ended else { return }
+        switch gesture.direction {
+        case .left:
+            onSwipeLeft?()
+        case .right:
+            onSwipeRight?()
+        default:
+            break
+        }
+    }
+}
+
+extension CanvasViewController: UIGestureRecognizerDelegate {
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        !(otherGestureRecognizer is UISwipeGestureRecognizer)
     }
 }

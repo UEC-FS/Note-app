@@ -21,10 +21,14 @@ struct CanvasView: UIViewControllerRepresentable {
     let toolState: ToolState
     let controller: CanvasController
     let onDrawingChange: (Data) -> Void
+    var onSwipeLeft: () -> Void = {}
+    var onSwipeRight: () -> Void = {}
 
     func makeUIViewController(context: Context) -> CanvasViewController {
         let vc = CanvasViewController()
         vc.onDrawingChange = onDrawingChange
+        vc.onSwipeLeft = onSwipeLeft
+        vc.onSwipeRight = onSwipeRight
         vc.applyToolIfNeeded(toolState)
         vc.loadNoteIfNeeded(noteID: noteID, drawingData: drawingData)
         controller.canvasView = vc.canvasView
@@ -33,6 +37,8 @@ struct CanvasView: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: CanvasViewController, context: Context) {
         uiViewController.onDrawingChange = onDrawingChange
+        uiViewController.onSwipeLeft = onSwipeLeft
+        uiViewController.onSwipeRight = onSwipeRight
         controller.canvasView = uiViewController.canvasView
         uiViewController.applyToolIfNeeded(toolState)
         uiViewController.loadNoteIfNeeded(noteID: noteID, drawingData: drawingData)
