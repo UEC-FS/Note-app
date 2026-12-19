@@ -20,7 +20,7 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
         view.backgroundColor = .systemBackground
 
         canvasView.translatesAutoresizingMaskIntoConstraints = false
-        canvasView.drawingPolicy = .anyInput
+        canvasView.drawingPolicy = .pencilOnly
         setupPageSwipeGestures()
         canvasView.backgroundColor = .systemBackground
         canvasView.delegate = self
