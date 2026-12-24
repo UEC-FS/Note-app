@@ -247,7 +247,7 @@ private var defaultWidth: CGFloat {
             } label: {
                 Text("\(Int(round(zoomScale * 100)))%")
                     .font(.caption.monospacedDigit().weight(.medium))
-                    .frame(minWidth: 44, height: 28)
+                    .frame(minWidth: 44, minHeight: 28)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("ズームを100%に戻す")
