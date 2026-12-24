@@ -39,6 +39,7 @@ struct NoteEditorView: View {
     @State private var isPaletteExpanded: Bool = true
     @State private var showToolOptions: Bool = false
     @State private var canvasController = CanvasController()
+    @State private var zoomScale: CGFloat = 1
 
     private var currentNote: Note? {
         guard let selectedID = store.selectedNoteID else { return nil }
@@ -174,6 +175,9 @@ private var defaultWidth: CGFloat {
                         onDrawingChange: { newData in
                             store.updateDrawing(for: noteID, pageID: pageID, data: newData)
                         },
+                        onZoomChange: { newScale in
+                            zoomScale = newScale
+                        },
                         onSwipeLeft: {
                             goToNextOrAddPage(in: note)
                         },
@@ -204,6 +208,11 @@ private var defaultWidth: CGFloat {
                 )
                 .padding(.trailing, 12)
             }
+            .overlay(alignment: .bottomLeading) {
+                zoomControls
+                    .padding(.leading, 12)
+                    .padding(.bottom, 12)
+            }
             .overlay(alignment: .bottom) {
                 pageIndicator(for: note)
                     .padding(.bottom, 12)
@@ -219,6 +228,48 @@ private var defaultWidth: CGFloat {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private var zoomControls: some View {
+        HStack(spacing: 4) {
+            Button {
+                canvasController.setZoomScale(zoomScale / 1.25)
+            } label: {
+                Image(systemName: "minus.magnifyingglass")
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .disabled(zoomScale <= 1)
+            .accessibilityLabel("縮小")
+
+            Button {
+                canvasController.resetZoom()
+            } label: {
+                Text("\(Int(round(zoomScale * 100)))%")
+                    .font(.caption.monospacedDigit().weight(.medium))
+                    .frame(minWidth: 44, height: 28)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("ズームを100%に戻す")
+
+            Button {
+                canvasController.setZoomScale(zoomScale * 1.25)
+            } label: {
+                Image(systemName: "plus.magnifyingglass")
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .disabled(zoomScale >= 4)
+            .accessibilityLabel("拡大")
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(
+            Capsule()
+                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.08), radius: 6, x: 0, y: 2)
     }
 
     private func closeMenu() {
