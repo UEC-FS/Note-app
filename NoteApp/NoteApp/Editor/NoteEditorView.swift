@@ -1,6 +1,6 @@
 import SwiftUI
 
-// ノート編集画面（上部バー＋キャンバス＋ツールリスト＋ハンバーガーメニュー）
+// ノート編集画面（タブバー＋キャンバス＋ツールリスト＋ハンバーガーメニュー）
 struct NoteEditorView: View {
     private enum PageSlideDirection {
         case forward
@@ -24,9 +24,6 @@ struct NoteEditorView: View {
     var onBackToHome: () -> Void = {}
 
     @State private var isMenuOpen: Bool = false
-    @State private var titleText: String = ""
-    @FocusState private var isTitleFocused: Bool
-
     @State private var selectedTool: DrawingTool = .pen
     @State private var selectedColor: Color = .black
     @State private var toolWidths: [DrawingTool: CGFloat] = [
@@ -78,8 +75,6 @@ private var defaultWidth: CGFloat {
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                topHeaderBar
-                Divider()
                 noteTabBar
                 Divider()
                 canvasArea
@@ -101,12 +96,7 @@ private var defaultWidth: CGFloat {
                     .zIndex(2)
             }
         }
-        .onAppear {
-            titleText = currentNote?.title ?? ""
-        }
         .onChange(of: store.selectedNoteID) { _, _ in
-            titleText = currentNote?.title ?? ""
-            isTitleFocused = false
             currentPageIndex = 0
         }
         .onChange(of: store.openNoteIDs) { _, openNoteIDs in
@@ -114,62 +104,6 @@ private var defaultWidth: CGFloat {
                 returnToHome()
             }
         }
-    }
-
-    private var topHeaderBar: some View {
-        HStack(spacing: 12) {
-            Button {
-                isTitleFocused = false
-                showToolOptions = false
-                isMenuOpen = false
-                returnToHome()
-            } label: {
-                Image(systemName: "house")
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 40, height: 40)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("ホームに戻る")
-
-            Spacer()
-
-            if let note = currentNote {
-                TextField("タイトルを入力", text: $titleText)
-                    .font(.headline)
-                    .multilineTextAlignment(.center)
-                    .focused($isTitleFocused)
-                    .frame(maxWidth: 320)
-                    .onChange(of: titleText) { _, newValue in
-                        if newValue != note.title {
-                            store.updateTitle(for: note.id, title: newValue)
-                        }
-                    }
-            } else {
-                Text("ノートアプリ")
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-
-            Button {
-                isTitleFocused = false
-                store.addNote()
-            } label: {
-                Image(systemName: "square.and.pencil")
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 40, height: 40)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("新規ノート")
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 56)
-        .background(Color(.secondarySystemBackground))
     }
 
     private var noteTabBar: some View {
@@ -212,7 +146,6 @@ private var defaultWidth: CGFloat {
             }
 
             Button {
-                isTitleFocused = false
                 store.addNote()
             } label: {
                 Image(systemName: "plus")
@@ -233,7 +166,6 @@ private var defaultWidth: CGFloat {
 
         return HStack(spacing: 0) {
             Button {
-                isTitleFocused = false
                 store.openNote(id: note.id)
             } label: {
                 Text(note.title.isEmpty ? "無題のノート" : note.title)
@@ -272,7 +204,6 @@ private var defaultWidth: CGFloat {
     }
 
     private func returnToHome() {
-        isTitleFocused = false
         showToolOptions = false
         isMenuOpen = false
         onBackToHome()
@@ -444,7 +375,6 @@ private var defaultWidth: CGFloat {
 
     private func goToNextOrAddPage(in note: Note) {
         guard !isSwitchingPage else { return }
-        isTitleFocused = false
         showToolOptions = false
         slideDirection = .forward
 
@@ -467,7 +397,6 @@ private var defaultWidth: CGFloat {
         let index = safePageIndex
         guard index > 0 else { return }
 
-        isTitleFocused = false
         showToolOptions = false
         slideDirection = .backward
 
