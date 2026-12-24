@@ -5,6 +5,7 @@ import PencilKit
 final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
     let canvasView = PKCanvasView()
     var onDrawingChange: ((Data) -> Void)?
+    var onZoomChange: ((CGFloat) -> Void)?
     var onSwipeLeft: (() -> Void)?
     var onSwipeRight: (() -> Void)?
 
@@ -27,8 +28,7 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
         canvasView.contentInsetAdjustmentBehavior = .never
         canvasView.contentInset = .zero
         canvasView.contentOffset = .zero
-        // スクロール自体は contentSize == bounds.size と bounces = false で抑えつつ
-        // PKCanvasView 本来のタイル更新処理を有効にしておく
+        // contentSize をキャンバス表示領域に合わせ、ピンチズーム時は PKCanvasView にスクロール領域を管理させる
         canvasView.isScrollEnabled = true
         canvasView.bounces = false
         canvasView.alwaysBounceVertical = false
@@ -36,7 +36,8 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
         canvasView.showsVerticalScrollIndicator = false
         canvasView.showsHorizontalScrollIndicator = false
         canvasView.minimumZoomScale = 1
-        canvasView.maximumZoomScale = 1
+        canvasView.maximumZoomScale = 4
+        canvasView.setZoomScale(1, animated: false)
 
         view.addSubview(canvasView)
         NSLayoutConstraint.activate([
@@ -97,10 +98,12 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
         let drawing = data.isEmpty ? PKDrawing() : ((try? PKDrawing(data: data)) ?? PKDrawing())
         lastLaidOutSize = canvasView.bounds.size
         canvasView.contentSize = canvasView.bounds.size
+        canvasView.setZoomScale(1, animated: false)
         canvasView.setContentOffset(.zero, animated: false)
         canvasView.drawing = drawing
         canvasView.undoManager?.removeAllActions()
         isProgrammaticUpdate = false
+        onZoomChange?(1)
 
         // 表示確定後の次フレームで、内部タイルの再計算を促す
         Task { @MainActor [weak self] in
@@ -118,18 +121,14 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
         let size = canvasView.bounds.size
         lastLaidOutSize = size
 
-        // 肉眼で見えないズーム往復（1.0 → 1.001 → 1.0）でタイル描画を強制更新する
-        UIView.performWithoutAnimation {
-            canvasView.maximumZoomScale = 1.001
-            canvasView.setZoomScale(1.001, animated: false)
-            canvasView.layoutIfNeeded()
-            canvasView.setZoomScale(1.0, animated: false)
-            canvasView.maximumZoomScale = 1.0
-            canvasView.contentSize = size
-            canvasView.setContentOffset(.zero, animated: false)
-        }
+        canvasView.contentSize = size
+        canvasView.layoutIfNeeded()
 
         markSubtreeNeedsDisplay(canvasView)
+    }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        onZoomChange?(scrollView.zoomScale)
     }
 
     private func markSubtreeNeedsDisplay(_ target: UIView) {

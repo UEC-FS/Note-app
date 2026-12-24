@@ -4,6 +4,7 @@ import PencilKit
 @MainActor
 final class CanvasController {
     weak var canvasView: PKCanvasView?
+    var onZoomChange: ((CGFloat) -> Void)?
 
     func undo() {
         canvasView?.undoManager?.undo()
@@ -11,6 +12,17 @@ final class CanvasController {
 
     func redo() {
         canvasView?.undoManager?.redo()
+    }
+
+    func setZoomScale(_ scale: CGFloat) {
+        guard let canvasView else { return }
+        let clampedScale = min(max(scale, canvasView.minimumZoomScale), canvasView.maximumZoomScale)
+        canvasView.setZoomScale(clampedScale, animated: true)
+        onZoomChange?(clampedScale)
+    }
+
+    func resetZoom() {
+        setZoomScale(1)
     }
 }
 
@@ -21,12 +33,15 @@ struct CanvasView: UIViewControllerRepresentable {
     let toolState: ToolState
     let controller: CanvasController
     let onDrawingChange: (Data) -> Void
+    var onZoomChange: (CGFloat) -> Void = { _ in }
     var onSwipeLeft: () -> Void = {}
     var onSwipeRight: () -> Void = {}
 
     func makeUIViewController(context: Context) -> CanvasViewController {
         let vc = CanvasViewController()
         vc.onDrawingChange = onDrawingChange
+        vc.onZoomChange = onZoomChange
+        controller.onZoomChange = onZoomChange
         vc.onSwipeLeft = onSwipeLeft
         vc.onSwipeRight = onSwipeRight
         vc.applyToolIfNeeded(toolState)
@@ -37,6 +52,8 @@ struct CanvasView: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: CanvasViewController, context: Context) {
         uiViewController.onDrawingChange = onDrawingChange
+        uiViewController.onZoomChange = onZoomChange
+        controller.onZoomChange = onZoomChange
         uiViewController.onSwipeLeft = onSwipeLeft
         uiViewController.onSwipeRight = onSwipeRight
         controller.canvasView = uiViewController.canvasView
