@@ -8,6 +8,8 @@ import Observation
 class NoteStore {
     var notes: [Note] = []
     var selectedNoteID: UUID?
+    // 開いているタブはメモリ上で管理する
+    var openNoteIDs: [UUID] = []
 
     private let saveURL: URL
 
@@ -29,24 +31,52 @@ class NoteStore {
     func addNote() {
         let newNote = Note(title: "ノート \(notes.count + 1)")
         notes.insert(newNote, at: 0)
-        selectedNoteID = newNote.id
+        openNote(id: newNote.id)
         save()
+    }
+
+    func openNote(id: UUID) {
+        guard notes.contains(where: { $0.id == id }) else { return }
+        if !openNoteIDs.contains(id) {
+            openNoteIDs.append(id)
+        }
+        selectedNoteID = id
+    }
+
+    func closeOpenNote(id: UUID) {
+        guard let index = openNoteIDs.firstIndex(of: id) else { return }
+        openNoteIDs.remove(at: index)
+
+        guard selectedNoteID == id else { return }
+        selectedNoteID = openNoteIDs.isEmpty
+            ? nil
+            : openNoteIDs[min(index, openNoteIDs.count - 1)]
     }
 
     func deleteNotes(at offsets: IndexSet) {
         let deletingIDs = offsets.map { notes[$0].id }
-        notes.remove(atOffsets: offsets)
-
-        if let currentID = selectedNoteID, deletingIDs.contains(currentID) {
-            selectedNoteID = notes.first?.id
-        }
-        save()
+        removeNotes(withIDs: deletingIDs)
     }
 
     func deleteNote(id: UUID) {
-        notes.removeAll { $0.id == id }
-        if selectedNoteID == id {
-            selectedNoteID = notes.first?.id
+        removeNotes(withIDs: [id])
+    }
+
+    private func removeNotes(withIDs deletingIDs: [UUID]) {
+        let deletingIDSet = Set(deletingIDs)
+        let selectedID = selectedNoteID
+        let selectedTabIndex = selectedID.flatMap { openNoteIDs.firstIndex(of: $0) }
+        let selectedWasOpen = selectedTabIndex != nil
+
+        notes.removeAll { deletingIDSet.contains($0.id) }
+        openNoteIDs.removeAll { deletingIDSet.contains($0) }
+
+        if let selectedID, deletingIDSet.contains(selectedID) {
+            if openNoteIDs.isEmpty {
+                selectedNoteID = selectedWasOpen ? nil : notes.first?.id
+            } else {
+                selectedNoteID = openNoteIDs[min(selectedTabIndex ?? 0, openNoteIDs.count - 1)]
+            }
         }
         save()
     }
