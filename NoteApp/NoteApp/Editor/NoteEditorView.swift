@@ -46,6 +46,12 @@ struct NoteEditorView: View {
         return store.notes.first(where: { $0.id == selectedID })
     }
 
+    private var openNotes: [Note] {
+        store.openNoteIDs.compactMap { noteID in
+            store.notes.first(where: { $0.id == noteID })
+        }
+    }
+
 private var defaultWidth: CGFloat {
         selectedTool == .eraser ? 20 : 4
     }
@@ -74,6 +80,8 @@ private var defaultWidth: CGFloat {
             VStack(spacing: 0) {
                 topHeaderBar
                 Divider()
+                noteTabBar
+                Divider()
                 canvasArea
             }
             .ignoresSafeArea([.container, .keyboard], edges: .bottom)
@@ -101,6 +109,11 @@ private var defaultWidth: CGFloat {
             isTitleFocused = false
             currentPageIndex = 0
         }
+        .onChange(of: store.openNoteIDs) { _, openNoteIDs in
+            if openNoteIDs.isEmpty {
+                returnToHome()
+            }
+        }
     }
 
     private var topHeaderBar: some View {
@@ -109,9 +122,9 @@ private var defaultWidth: CGFloat {
                 isTitleFocused = false
                 showToolOptions = false
                 isMenuOpen = false
-                onBackToHome()
+                returnToHome()
             } label: {
-                Image(systemName: "chevron.left")
+                Image(systemName: "house")
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(.primary)
                     .frame(width: 40, height: 40)
@@ -157,6 +170,112 @@ private var defaultWidth: CGFloat {
         .padding(.horizontal, 12)
         .frame(height: 56)
         .background(Color(.secondarySystemBackground))
+    }
+
+    private var noteTabBar: some View {
+        HStack(spacing: 8) {
+            Button(action: returnToHome) {
+                Image(systemName: "house")
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 40, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("ホームに戻る")
+
+            Divider()
+                .frame(height: 24)
+
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(openNotes) { note in
+                            noteTab(note)
+                                .id(note.id)
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                }
+                .scrollIndicators(.hidden)
+                .onAppear {
+                    if let selectedNoteID = store.selectedNoteID {
+                        proxy.scrollTo(selectedNoteID, anchor: .center)
+                    }
+                }
+                .onChange(of: store.selectedNoteID) { _, selectedNoteID in
+                    if let selectedNoteID {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            proxy.scrollTo(selectedNoteID, anchor: .center)
+                        }
+                    }
+                }
+            }
+
+            Button {
+                isTitleFocused = false
+                store.addNote()
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 40, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("新しいノートタブ")
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 48)
+        .background(Color(.secondarySystemBackground))
+    }
+
+    private func noteTab(_ note: Note) -> some View {
+        let isSelected = note.id == store.selectedNoteID
+
+        return HStack(spacing: 0) {
+            Button {
+                isTitleFocused = false
+                store.openNote(id: note.id)
+            } label: {
+                Text(note.title.isEmpty ? "無題のノート" : note.title)
+                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 12)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(note.title.isEmpty ? "無題のノート" : note.title)
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    store.closeOpenNote(id: note.id)
+                }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("タブを閉じる")
+        }
+        .frame(width: 190, height: 36)
+        .background(
+            isSelected ? Color.accentColor.opacity(0.14) : Color(.systemBackground).opacity(0.55),
+            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .stroke(Color.accentColor.opacity(isSelected ? 0.65 : 0), lineWidth: 1)
+        )
+    }
+
+    private func returnToHome() {
+        isTitleFocused = false
+        showToolOptions = false
+        isMenuOpen = false
+        onBackToHome()
     }
 
     @ViewBuilder

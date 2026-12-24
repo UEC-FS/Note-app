@@ -44,7 +44,7 @@ struct NoteListDrawerView: View {
             List {
                 ForEach(store.notes) { note in
                     Button {
-                        store.selectedNoteID = note.id
+                        store.openNote(id: note.id)
                         onClose()
                     } label: {
                         HStack {

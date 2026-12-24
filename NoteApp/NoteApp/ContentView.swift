@@ -17,7 +17,7 @@ struct ContentView: View {
                 HomeView(
                     store: store,
                     onOpenNote: { noteID in
-                        store.selectedNoteID = noteID
+                        store.openNote(id: noteID)
                         withAnimation(.easeInOut(duration: 0.2)) {
                             currentScreen = .editing
                         }
