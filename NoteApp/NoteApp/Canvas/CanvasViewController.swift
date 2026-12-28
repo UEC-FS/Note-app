@@ -6,13 +6,14 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
     let canvasView = PKCanvasView()
     var onDrawingChange: ((Data) -> Void)?
     var onZoomChange: ((CGFloat) -> Void)?
-    var onSwipeLeft: (() -> Void)?
-    var onSwipeRight: (() -> Void)?
+    var canBeginPagePan: ((CGFloat) -> Bool)?
+    var onPagePan: ((PagePanEvent) -> Void)?
 
     private(set) var currentNoteID: UUID?
     private var currentToolState: ToolState?
     private var pendingDrawing: (noteID: UUID, data: Data)?
     private var isProgrammaticUpdate = false
+    private var isTrackingPagePan = false
     private var hasAppeared = false
     private var lastLaidOutSize: CGSize = .zero
 
@@ -22,7 +23,7 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
 
         canvasView.translatesAutoresizingMaskIntoConstraints = false
         canvasView.drawingPolicy = .pencilOnly
-        setupPageSwipeGestures()
+        setupPagePanGesture()
         canvasView.backgroundColor = .systemBackground
         canvasView.delegate = self
         canvasView.contentInsetAdjustmentBehavior = .never
@@ -47,6 +48,7 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
             canvasView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
     }
+
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -143,47 +145,91 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
         guard !isProgrammaticUpdate, pendingDrawing == nil else { return }
         onDrawingChange?(canvasView.drawing.dataRepresentation())
     }
-    private func setupPageSwipeGestures() {
-        // Apple Pencil専用(.pencilOnly)なら指1本スワイプ、
-        // 指でも描ける設定(.anyInput)のままなら描画と干渉しないよう指2本スワイプにする
+    private func setupPagePanGesture() {
+        // Pencil専用なら指1本、それ以外は描画との競合を避けて指2本にする
         let requiredTouches = (canvasView.drawingPolicy == .pencilOnly) ? 1 : 2
 
-        let swipeLeft = UISwipeGestureRecognizer(target: self, action: #selector(handlePageSwipe(_:)))
-        swipeLeft.direction = .left
-        swipeLeft.numberOfTouchesRequired = requiredTouches
-        swipeLeft.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-        swipeLeft.cancelsTouchesInView = false
-        swipeLeft.delegate = self
-
-        let swipeRight = UISwipeGestureRecognizer(target: self, action: #selector(handlePageSwipe(_:)))
-        swipeRight.direction = .right
-        swipeRight.numberOfTouchesRequired = requiredTouches
-        swipeRight.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-        swipeRight.cancelsTouchesInView = false
-        swipeRight.delegate = self
-
-        view.addGestureRecognizer(swipeLeft)
-        view.addGestureRecognizer(swipeRight)
+        let pagePan = UIPanGestureRecognizer(target: self, action: #selector(handlePagePan(_:)))
+        pagePan.minimumNumberOfTouches = requiredTouches
+        pagePan.maximumNumberOfTouches = requiredTouches
+        pagePan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        pagePan.cancelsTouchesInView = false
+        pagePan.delegate = self
+        view.addGestureRecognizer(pagePan)
     }
 
-    @objc private func handlePageSwipe(_ gesture: UISwipeGestureRecognizer) {
-        guard gesture.state == .ended else { return }
-        switch gesture.direction {
-        case .left:
-            onSwipeLeft?()
-        case .right:
-            onSwipeRight?()
+    @objc private func handlePagePan(_ gesture: UIPanGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            guard canProcessPagePan(gesture) else { return }
+            isTrackingPagePan = true
+            notifyPagePan(gesture, phase: .began)
+        case .changed:
+            guard isTrackingPagePan else { return }
+            guard canProcessPagePan(gesture) else {
+                isTrackingPagePan = false
+                notifyPagePan(gesture, phase: .cancelled)
+                return
+            }
+            notifyPagePan(gesture, phase: .changed)
+        case .ended:
+            guard isTrackingPagePan else { return }
+            isTrackingPagePan = false
+            notifyPagePan(gesture, phase: .ended)
+        case .cancelled:
+            isTrackingPagePan = false
+            notifyPagePan(gesture, phase: .cancelled)
+        case .failed:
+            isTrackingPagePan = false
+            notifyPagePan(gesture, phase: .failed)
         default:
             break
         }
     }
+
+    private func canProcessPagePan(_ gesture: UIPanGestureRecognizer) -> Bool {
+        // 拡大中はPencilKitのキャンバス移動を優先する
+        guard canvasView.zoomScale <= 1.01, !canvasView.isZooming else { return false }
+        return canBeginPagePan?(gesture.translation(in: view).x) ?? true
+    }
+
+    private func notifyPagePan(_ gesture: UIPanGestureRecognizer, phase: PagePanPhase) {
+        onPagePan?(
+            PagePanEvent(
+                phase: phase,
+                translationX: gesture.translation(in: view).x,
+                canvasWidth: view.bounds.width,
+                velocityX: gesture.velocity(in: view).x
+            )
+        )
+    }
 }
 
 extension CanvasViewController: UIGestureRecognizerDelegate {
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+        guard canvasView.zoomScale <= 1.01, !canvasView.isZooming else {
+            notifyPagePan(pan, phase: .failed)
+            return false
+        }
+
+        let translation = pan.translation(in: view)
+        guard abs(translation.x) > abs(translation.y),
+              canBeginPagePan?(translation.x) ?? true else {
+            notifyPagePan(pan, phase: .failed)
+            return false
+        }
+        return true
+    }
+
     func gestureRecognizer(
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
-        !(otherGestureRecognizer is UISwipeGestureRecognizer)
+        if otherGestureRecognizer === canvasView.panGestureRecognizer {
+            // 等倍時だけページ用パンとスクロールビューのパンを共存させる
+            return canvasView.zoomScale <= 1.01 && !canvasView.isZooming
+        }
+        return otherGestureRecognizer !== canvasView.pinchGestureRecognizer
     }
 }
