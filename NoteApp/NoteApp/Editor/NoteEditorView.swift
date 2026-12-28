@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // ノート編集画面（タブバー＋キャンバス＋ツールリスト＋ハンバーガーメニュー）
 struct NoteEditorView: View {
@@ -10,6 +11,10 @@ struct NoteEditorView: View {
     @State private var currentPageIndex: Int = 0
     @State private var slideDirection: PageSlideDirection = .forward
     @State private var isSwitchingPage: Bool = false
+    @State private var pageAddProgress: CGFloat = 0
+    @State private var isShowingPageAddProgress: Bool = false
+    @State private var canvasDragOffset: CGFloat = 0
+    @State private var didHapticForPageAddThreshold = false
 
     private var safePageIndex: Int {
         guard let note = currentNote, !note.pages.isEmpty else { return 0 }
@@ -98,6 +103,7 @@ private var defaultWidth: CGFloat {
         }
         .onChange(of: store.selectedNoteID) { _, _ in
             currentPageIndex = 0
+            resetPagePanPreview()
         }
         .onChange(of: store.openNoteIDs) { _, openNoteIDs in
             if openNoteIDs.isEmpty {
@@ -228,14 +234,16 @@ private var defaultWidth: CGFloat {
                         onZoomChange: { newScale in
                             zoomScale = newScale
                         },
-                        onSwipeLeft: {
-                            goToNextOrAddPage(in: note)
+                        canBeginPagePan: { translationX in
+                            guard !isSwitchingPage, zoomScale <= 1.01 else { return false }
+                            return translationX < 0 || safePageIndex > 0
                         },
-                        onSwipeRight: {
-                            goToPreviousPage()
+                        onPagePan: { event in
+                            handlePagePan(event, in: note)
                         }
                     )
                     .id(pageID)
+                    .offset(x: canvasDragOffset)
                     .transition(
                         .asymmetric(
                             insertion: .move(edge: slideDirection == .forward ? .trailing : .leading),
@@ -258,6 +266,13 @@ private var defaultWidth: CGFloat {
                 )
                 .padding(.trailing, 12)
             }
+            .overlay(alignment: .trailing) {
+                if isShowingPageAddProgress {
+                    pageAddProgressIndicator
+                        .padding(.trailing, 72)
+                        .transition(.opacity.combined(with: .move(edge: .trailing)))
+                }
+            }
             .overlay(alignment: .bottomLeading) {
                 zoomControls
                     .padding(.leading, 12)
@@ -278,6 +293,118 @@ private var defaultWidth: CGFloat {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private var pageAddProgressIndicator: some View {
+        let isReady = pageAddProgress >= 1
+        let remainingPercent = Int(ceil((1 - pageAddProgress) * 100))
+
+        return HStack(spacing: 10) {
+            ZStack {
+                Circle()
+                    .stroke(Color.secondary.opacity(0.2), lineWidth: 4)
+                Circle()
+                    .trim(from: 0, to: pageAddProgress)
+                    .stroke(
+                        isReady ? Color.accentColor : Color.secondary,
+                        style: StrokeStyle(lineWidth: 4, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(-90))
+                Image(systemName: isReady ? "plus.circle.fill" : "plus")
+                    .font(.system(size: isReady ? 20 : 16, weight: .semibold))
+                    .foregroundStyle(isReady ? Color.accentColor : Color.secondary)
+            }
+            .frame(width: 36, height: 36)
+            .scaleEffect(isReady ? 1.1 : 1)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isReady ? "離してページを追加" : "左に引いてページを追加")
+                    .font(.subheadline.weight(isReady ? .semibold : .regular))
+                if !isReady {
+                    Text("あと \(remainingPercent)%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .foregroundStyle(isReady ? Color.accentColor : Color.primary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.regularMaterial, in: Capsule())
+        .shadow(color: .black.opacity(0.12), radius: 8, x: 0, y: 3)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(
+            isReady
+                ? "離してページを追加"
+                : "左に引いてページを追加、あと\(remainingPercent)%"
+        )
+        .allowsHitTesting(false)
+        .animation(.spring(response: 0.25, dampingFraction: 0.65), value: isReady)
+    }
+
+    private func handlePagePan(_ event: PagePanEvent, in note: Note) {
+        switch event.phase {
+        case .began, .changed:
+            updatePagePanPreview(event, in: note)
+        case .ended:
+            let width = max(0, event.canvasWidth)
+            let distance = abs(event.translationX)
+            let isLastPage = safePageIndex == note.pages.count - 1
+
+            resetPagePanPreview()
+            guard !isSwitchingPage, width > 0 else { return }
+
+            if event.translationX < 0 {
+                if isLastPage, distance >= width / 3 {
+                    goToNextOrAddPage(in: note)
+                } else if !isLastPage, distance >= width / 6 {
+                    goToNextOrAddPage(in: note)
+                }
+            } else if event.translationX > 0,
+                      safePageIndex > 0,
+                      distance >= width / 6 {
+                goToPreviousPage()
+            }
+        case .cancelled, .failed:
+            resetPagePanPreview()
+        }
+    }
+
+    private func updatePagePanPreview(_ event: PagePanEvent, in note: Note) {
+        guard !isSwitchingPage else {
+            resetPagePanPreview()
+            return
+        }
+
+        let width = max(0, event.canvasWidth)
+        let isAddDrag = safePageIndex == note.pages.count - 1 && event.translationX < 0
+        let threshold = width / 3
+        let pullDistance = max(0, -event.translationX)
+        let progress = threshold > 0 ? min(max(pullDistance / threshold, 0), 1) : 0
+
+        withAnimation(.easeInOut(duration: 0.15)) {
+            isShowingPageAddProgress = isAddDrag
+        }
+        pageAddProgress = isAddDrag ? progress : 0
+
+        let maximumOffset = min(max(24, width * 0.08), 48)
+        canvasDragOffset = isAddDrag
+            ? -min(pullDistance * 0.18, maximumOffset)
+            : 0
+
+        if isAddDrag, progress >= 1, !didHapticForPageAddThreshold {
+            didHapticForPageAddThreshold = true
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+    }
+
+    private func resetPagePanPreview() {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.72)) {
+            pageAddProgress = 0
+            isShowingPageAddProgress = false
+            canvasDragOffset = 0
+        }
+        didHapticForPageAddThreshold = false
     }
 
     private var zoomControls: some View {
