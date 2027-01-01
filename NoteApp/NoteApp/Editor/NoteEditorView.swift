@@ -3,18 +3,14 @@ import UIKit
 
 // ノート編集画面（タブバー＋キャンバス＋ツールリスト＋ハンバーガーメニュー）
 struct NoteEditorView: View {
-    private enum PageSlideDirection {
-        case forward
-        case backward
-    }
-
     @State private var currentPageIndex: Int = 0
-    @State private var slideDirection: PageSlideDirection = .forward
     @State private var isSwitchingPage: Bool = false
     @State private var pageAddProgress: CGFloat = 0
     @State private var isShowingPageAddProgress: Bool = false
     @State private var canvasDragOffset: CGFloat = 0
     @State private var didHapticForPageAddThreshold = false
+    @State private var canvasWidth: CGFloat = 0
+    @State private var pageTransitionToken = 0
 
     private var safePageIndex: Int {
         guard let note = currentNote, !note.pages.isEmpty else { return 0 }
@@ -103,6 +99,8 @@ private var defaultWidth: CGFloat {
         }
         .onChange(of: store.selectedNoteID) { _, _ in
             currentPageIndex = 0
+            isSwitchingPage = false
+            pageTransitionToken += 1
             resetPagePanPreview()
         }
         .onChange(of: store.openNoteIDs) { _, openNoteIDs in
@@ -217,70 +215,45 @@ private var defaultWidth: CGFloat {
 
     @ViewBuilder
     private var canvasArea: some View {
-        if let note = currentNote, let page = currentPage {
-            let noteID = note.id
-            let pageID = page.id
+        if let note = currentNote, currentPage != nil {
+            GeometryReader { geometry in
+                ZStack(alignment: .trailing) {
+                    pageStrip(for: note, size: geometry.size)
 
-            ZStack(alignment: .trailing) {
-                ZStack {
-                    CanvasView(
-                        noteID: pageID,
-                        drawingData: page.drawingData,
-                        toolState: currentToolState,
-                        controller: canvasController,
-                        onDrawingChange: { newData in
-                            store.updateDrawing(for: noteID, pageID: pageID, data: newData)
-                        },
-                        onZoomChange: { newScale in
-                            zoomScale = newScale
-                        },
-                        canBeginPagePan: { translationX in
-                            guard !isSwitchingPage, zoomScale <= 1.01 else { return false }
-                            return translationX < 0 || safePageIndex > 0
-                        },
-                        onPagePan: { event in
-                            handlePagePan(event, in: note)
-                        }
+                    CompactToolListView(
+                        selectedTool: $selectedTool,
+                        selectedColor: $selectedColor,
+                        lineWidth: currentWidthBinding,
+                        eraserMode: $eraserMode,
+                        isExpanded: $isPaletteExpanded,
+                        showOptions: $showToolOptions,
+                        onUndo: { canvasController.undo() },
+                        onRedo: { canvasController.redo() }
                     )
-                    .id(pageID)
-                    .offset(x: canvasDragOffset)
-                    .transition(
-                        .asymmetric(
-                            insertion: .move(edge: slideDirection == .forward ? .trailing : .leading),
-                            removal: .move(edge: slideDirection == .forward ? .leading : .trailing)
-                        )
-                    )
+                    .padding(.trailing, 12)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-
-                CompactToolListView(
-                    selectedTool: $selectedTool,
-                    selectedColor: $selectedColor,
-                    lineWidth: currentWidthBinding,
-                    eraserMode: $eraserMode,
-                    isExpanded: $isPaletteExpanded,
-                    showOptions: $showToolOptions,
-                    onUndo: { canvasController.undo() },
-                    onRedo: { canvasController.redo() }
-                )
-                .padding(.trailing, 12)
-            }
-            .overlay(alignment: .trailing) {
-                if isShowingPageAddProgress {
-                    pageAddProgressIndicator
-                        .padding(.trailing, 72)
-                        .transition(.opacity.combined(with: .move(edge: .trailing)))
+                .overlay(alignment: .trailing) {
+                    if isShowingPageAddProgress {
+                        pageAddProgressIndicator
+                            .padding(.trailing, 72)
+                            .transition(.opacity.combined(with: .move(edge: .trailing)))
+                    }
                 }
-            }
-            .overlay(alignment: .bottomLeading) {
-                zoomControls
-                    .padding(.leading, 12)
-                    .padding(.bottom, 12)
-            }
-            .overlay(alignment: .bottom) {
-                pageIndicator(for: note)
-                    .padding(.bottom, 12)
+                .overlay(alignment: .bottomLeading) {
+                    zoomControls
+                        .padding(.leading, 12)
+                        .padding(.bottom, 12)
+                }
+                .overlay(alignment: .bottom) {
+                    pageIndicator(for: note)
+                        .padding(.bottom, 12)
+                }
+                .onAppear {
+                    canvasWidth = geometry.size.width
+                }
+                .onChange(of: geometry.size.width) { _, width in
+                    canvasWidth = width
+                }
             }
         } else {
             ContentUnavailableView {
@@ -293,6 +266,74 @@ private var defaultWidth: CGFloat {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private func pageStrip(for note: Note, size: CGSize) -> some View {
+        let currentIndex = safePageIndex
+        let lastPageIndex = note.pages.count - 1
+
+        return ZStack(alignment: .leading) {
+            ForEach(visiblePageSlots(in: note)) { slot in
+                PageCanvasHost(
+                    noteID: note.id,
+                    page: slot.page,
+                    toolState: currentToolState,
+                    isCurrent: slot.index == currentIndex,
+                    isPagePanEnabled: !isSwitchingPage,
+                    onDrawingChange: { data in
+                        store.updateDrawing(for: note.id, pageID: slot.page.id, data: data)
+                    },
+                    onZoomChange: { scale in
+                        if slot.index == safePageIndex {
+                            zoomScale = scale
+                        }
+                    },
+                    onPagePan: { event in
+                        handlePagePan(event, in: note)
+                    },
+                    onControllerReady: { controller in
+                        if slot.index == safePageIndex {
+                            canvasController = controller
+                            zoomScale = controller.canvasView?.zoomScale ?? 1
+                        }
+                    }
+                )
+                .frame(width: size.width, height: size.height)
+                .offset(
+                    x: CGFloat(slot.index - currentIndex) * size.width + canvasDragOffset
+                )
+            }
+
+            if currentIndex == lastPageIndex {
+                newPagePreview
+                    .frame(width: size.width, height: size.height)
+                    .offset(x: size.width + canvasDragOffset)
+                    .allowsHitTesting(false)
+            }
+        }
+        .frame(width: size.width, height: size.height, alignment: .leading)
+        .clipped()
+    }
+
+    private func visiblePageSlots(in note: Note) -> [PageSlot] {
+        let lowerBound = max(0, safePageIndex - 1)
+        let upperBound = min(note.pages.count - 1, safePageIndex + 1)
+        guard lowerBound <= upperBound else { return [] }
+        return (lowerBound...upperBound).map { PageSlot(index: $0, page: note.pages[$0]) }
+    }
+
+    private var newPagePreview: some View {
+        Color(.systemBackground)
+            .overlay(alignment: .center) {
+                Image(systemName: "plus")
+                    .font(.system(size: 30, weight: .light))
+                    .foregroundStyle(.secondary.opacity(0.35))
+            }
+            .overlay(alignment: .leading) {
+                Rectangle()
+                    .fill(Color.primary.opacity(0.08))
+                    .frame(width: 1)
+            }
     }
 
     private var pageAddProgressIndicator: some View {
@@ -350,23 +391,46 @@ private var defaultWidth: CGFloat {
             let width = max(0, event.canvasWidth)
             let distance = abs(event.translationX)
             let isLastPage = safePageIndex == note.pages.count - 1
-
-            resetPagePanPreview()
-            guard !isSwitchingPage, width > 0 else { return }
+            guard !isSwitchingPage, width > 0 else {
+                resetPagePanPreview(velocityX: event.velocityX)
+                return
+            }
 
             if event.translationX < 0 {
-                if isLastPage, distance >= width / 3 {
-                    goToNextOrAddPage(in: note)
-                } else if !isLastPage, distance >= width / 6 {
-                    goToNextOrAddPage(in: note)
+                if isLastPage {
+                    guard distance >= width / 3,
+                          let newIndex = store.addPage(to: note.id) else {
+                        resetPagePanPreview(velocityX: event.velocityX)
+                        return
+                    }
+                    settleOnPage(
+                        newIndex,
+                        width: width,
+                        velocityX: event.velocityX,
+                        showsAddProgress: true
+                    )
+                } else if distance >= width / 6 || event.velocityX <= -900 {
+                    settleOnPage(
+                        safePageIndex + 1,
+                        width: width,
+                        velocityX: event.velocityX
+                    )
+                } else {
+                    resetPagePanPreview(velocityX: event.velocityX)
                 }
             } else if event.translationX > 0,
                       safePageIndex > 0,
-                      distance >= width / 6 {
-                goToPreviousPage()
+                      (distance >= width / 6 || event.velocityX >= 900) {
+                settleOnPage(
+                    safePageIndex - 1,
+                    width: width,
+                    velocityX: event.velocityX
+                )
+            } else {
+                resetPagePanPreview(velocityX: event.velocityX)
             }
         case .cancelled, .failed:
-            resetPagePanPreview()
+            resetPagePanPreview(velocityX: event.velocityX)
         }
     }
 
@@ -382,15 +446,21 @@ private var defaultWidth: CGFloat {
         let pullDistance = max(0, -event.translationX)
         let progress = threshold > 0 ? min(max(pullDistance / threshold, 0), 1) : 0
 
-        withAnimation(.easeInOut(duration: 0.15)) {
-            isShowingPageAddProgress = isAddDrag
-        }
+        isShowingPageAddProgress = isAddDrag
         pageAddProgress = isAddDrag ? progress : 0
 
-        let maximumOffset = min(max(24, width * 0.08), 48)
-        canvasDragOffset = isAddDrag
-            ? -min(pullDistance * 0.18, maximumOffset)
-            : 0
+        let hasNeighbor = event.translationX < 0
+            ? safePageIndex < note.pages.count - 1 || isAddDrag
+            : safePageIndex > 0
+        if hasNeighbor {
+            canvasDragOffset = event.translationX
+        } else {
+            // 先頭ページの外側だけ、ドラッグ量に抵抗をつける
+            let maximumOffset = min(max(24, width * 0.08), 48)
+            let resistance = event.translationX * 0.18
+            let direction: CGFloat = resistance < 0 ? -1 : 1
+            canvasDragOffset = direction * min(abs(resistance), maximumOffset)
+        }
 
         if isAddDrag, progress >= 1, !didHapticForPageAddThreshold {
             didHapticForPageAddThreshold = true
@@ -398,13 +468,77 @@ private var defaultWidth: CGFloat {
         }
     }
 
-    private func resetPagePanPreview() {
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.72)) {
+    private func resetPagePanPreview(velocityX: CGFloat = 0) {
+        let initialVelocity = normalizedSpringVelocity(
+            velocityX,
+            distance: abs(canvasDragOffset)
+        )
+        let animation = Animation.interpolatingSpring(
+            mass: 1,
+            stiffness: 300,
+            damping: 32,
+            initialVelocity: initialVelocity
+        )
+        withAnimation(animation) {
             pageAddProgress = 0
             isShowingPageAddProgress = false
             canvasDragOffset = 0
         }
         didHapticForPageAddThreshold = false
+    }
+
+    private func settleOnPage(
+        _ targetIndex: Int,
+        width: CGFloat,
+        velocityX: CGFloat,
+        showsAddProgress: Bool = false
+    ) {
+        guard !isSwitchingPage, width > 0 else {
+            resetPagePanPreview(velocityX: velocityX)
+            return
+        }
+
+        isSwitchingPage = true
+        showToolOptions = false
+        pageTransitionToken += 1
+        let transitionToken = pageTransitionToken
+        let targetOffset = CGFloat(safePageIndex - targetIndex) * width
+        let initialVelocity = normalizedSpringVelocity(
+            velocityX,
+            distance: abs(targetOffset - canvasDragOffset)
+        )
+        let animation = Animation.interpolatingSpring(
+            mass: 1,
+            stiffness: 300,
+            damping: 32,
+            initialVelocity: initialVelocity
+        )
+        if showsAddProgress {
+            pageAddProgress = 1
+            isShowingPageAddProgress = true
+        }
+
+        withAnimation(animation, completionCriteria: .removed) {
+            canvasDragOffset = targetOffset
+        } completion: {
+            guard pageTransitionToken == transitionToken else { return }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                currentPageIndex = targetIndex
+                canvasDragOffset = 0
+                pageAddProgress = 0
+                isShowingPageAddProgress = false
+                isSwitchingPage = false
+                didHapticForPageAddThreshold = false
+            }
+        }
+    }
+
+    private func normalizedSpringVelocity(_ velocityX: CGFloat, distance: CGFloat) -> CGFloat {
+        guard distance > 0 else { return 0 }
+        // SwiftUI の初速はアニメーション距離に対する比率なので正規化する
+        return min(max(velocityX / distance, -3), 3)
     }
 
     private var zoomControls: some View {
@@ -501,38 +635,71 @@ private var defaultWidth: CGFloat {
     }
 
     private func goToNextOrAddPage(in note: Note) {
-        guard !isSwitchingPage else { return }
-        showToolOptions = false
-        slideDirection = .forward
-
-        let index = safePageIndex
-        isSwitchingPage = true
-        withAnimation(.easeInOut(duration: 0.25)) {
-            if index + 1 < note.pages.count {
-                currentPageIndex = index + 1
-            } else if let newIndex = store.addPage(to: note.id) {
-                currentPageIndex = newIndex
-            }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            isSwitchingPage = false
+        guard !isSwitchingPage, canvasWidth > 0 else { return }
+        let nextIndex = safePageIndex + 1
+        if nextIndex < note.pages.count {
+            settleOnPage(nextIndex, width: canvasWidth, velocityX: 0)
+        } else if let newIndex = store.addPage(to: note.id) {
+            settleOnPage(newIndex, width: canvasWidth, velocityX: 0)
         }
     }
 
     private func goToPreviousPage() {
-        guard !isSwitchingPage else { return }
+        guard !isSwitchingPage, canvasWidth > 0 else { return }
         let index = safePageIndex
         guard index > 0 else { return }
+        settleOnPage(index - 1, width: canvasWidth, velocityX: 0)
+    }
+}
 
-        showToolOptions = false
-        slideDirection = .backward
+private struct PageSlot: Identifiable {
+    let index: Int
+    let page: NotePage
 
-        isSwitchingPage = true
-        withAnimation(.easeInOut(duration: 0.25)) {
-            currentPageIndex = index - 1
+    var id: UUID { page.id }
+}
+
+private struct PageCanvasHost: View {
+    let page: NotePage
+    let toolState: ToolState
+    let isCurrent: Bool
+    let isPagePanEnabled: Bool
+    let onDrawingChange: (Data) -> Void
+    let onZoomChange: (CGFloat) -> Void
+    let onPagePan: (PagePanEvent) -> Void
+    let onControllerReady: (CanvasController) -> Void
+
+    @State private var controller = CanvasController()
+
+    var body: some View {
+        CanvasView(
+            noteID: page.id,
+            drawingData: page.drawingData,
+            toolState: toolState,
+            controller: controller,
+            onDrawingChange: onDrawingChange,
+            onZoomChange: { scale in
+                if isCurrent {
+                    onZoomChange(scale)
+                }
+            },
+            isPagePanEnabled: isCurrent && isPagePanEnabled,
+            onPagePan: { event in
+                if isCurrent {
+                    onPagePan(event)
+                }
+            }
+        )
+        .allowsHitTesting(isCurrent && isPagePanEnabled)
+        .onAppear {
+            if isCurrent {
+                onControllerReady(controller)
+            }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            isSwitchingPage = false
+        .onChange(of: isCurrent) { _, active in
+            if active {
+                onControllerReady(controller)
+            }
         }
     }
 }
