@@ -6,8 +6,8 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
     let canvasView = PKCanvasView()
     var onDrawingChange: ((Data) -> Void)?
     var onZoomChange: ((CGFloat) -> Void)?
-    var canBeginPagePan: ((CGFloat) -> Bool)?
     var onPagePan: ((PagePanEvent) -> Void)?
+    var isPagePanEnabled = true
 
     private(set) var currentNoteID: UUID?
     private var currentToolState: ToolState?
@@ -23,7 +23,6 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
 
         canvasView.translatesAutoresizingMaskIntoConstraints = false
         canvasView.drawingPolicy = .pencilOnly
-        setupPagePanGesture()
         canvasView.backgroundColor = .systemBackground
         canvasView.delegate = self
         canvasView.contentInsetAdjustmentBehavior = .never
@@ -47,6 +46,7 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
             canvasView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             canvasView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
+        setupPagePanGesture()
     }
 
 
@@ -161,12 +161,12 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
     @objc private func handlePagePan(_ gesture: UIPanGestureRecognizer) {
         switch gesture.state {
         case .began:
-            guard canProcessPagePan(gesture) else { return }
+            guard canProcessPagePan else { return }
             isTrackingPagePan = true
             notifyPagePan(gesture, phase: .began)
         case .changed:
             guard isTrackingPagePan else { return }
-            guard canProcessPagePan(gesture) else {
+            guard canProcessPagePan else {
                 isTrackingPagePan = false
                 notifyPagePan(gesture, phase: .cancelled)
                 return
@@ -187,19 +187,21 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
         }
     }
 
-    private func canProcessPagePan(_ gesture: UIPanGestureRecognizer) -> Bool {
+    private var canProcessPagePan: Bool {
         // 拡大中はPencilKitのキャンバス移動を優先する
-        guard canvasView.zoomScale <= 1.01, !canvasView.isZooming else { return false }
-        return canBeginPagePan?(gesture.translation(in: view).x) ?? true
+        isPagePanEnabled && canvasView.zoomScale <= 1.01 && !canvasView.isZooming
     }
 
     private func notifyPagePan(_ gesture: UIPanGestureRecognizer, phase: PagePanPhase) {
+        // 紙面自身が移動するため、画面座標で指の移動量を計測する
+        let translation = gesture.translation(in: nil)
+        let velocity = gesture.velocity(in: nil)
         onPagePan?(
             PagePanEvent(
                 phase: phase,
-                translationX: gesture.translation(in: view).x,
+                translationX: translation.x,
                 canvasWidth: view.bounds.width,
-                velocityX: gesture.velocity(in: view).x
+                velocityX: velocity.x
             )
         )
     }
@@ -207,19 +209,12 @@ final class CanvasViewController: UIViewController, PKCanvasViewDelegate {
 
 extension CanvasViewController: UIGestureRecognizerDelegate {
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
-        guard canvasView.zoomScale <= 1.01, !canvasView.isZooming else {
-            notifyPagePan(pan, phase: .failed)
-            return false
-        }
-
-        let translation = pan.translation(in: view)
-        guard abs(translation.x) > abs(translation.y),
-              canBeginPagePan?(translation.x) ?? true else {
-            notifyPagePan(pan, phase: .failed)
-            return false
-        }
-        return true
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
+              isPagePanEnabled,
+              canvasView.zoomScale <= 1.01,
+              !canvasView.isZooming else { return false }
+        let translation = pan.translation(in: nil)
+        return abs(translation.x) > abs(translation.y)
     }
 
     func gestureRecognizer(

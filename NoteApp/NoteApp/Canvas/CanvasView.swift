@@ -49,14 +49,14 @@ struct CanvasView: UIViewControllerRepresentable {
     let controller: CanvasController
     let onDrawingChange: (Data) -> Void
     var onZoomChange: (CGFloat) -> Void = { _ in }
-    var canBeginPagePan: (CGFloat) -> Bool = { _ in true }
+    var isPagePanEnabled: Bool = true
     var onPagePan: (PagePanEvent) -> Void = { _ in }
 
     func makeUIViewController(context: Context) -> CanvasViewController {
         let vc = CanvasViewController()
         vc.onDrawingChange = onDrawingChange
         vc.onZoomChange = onZoomChange
-        vc.canBeginPagePan = canBeginPagePan
+        vc.isPagePanEnabled = isPagePanEnabled
         vc.onPagePan = onPagePan
         controller.onZoomChange = onZoomChange
         vc.applyToolIfNeeded(toolState)
@@ -68,7 +68,7 @@ struct CanvasView: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: CanvasViewController, context: Context) {
         uiViewController.onDrawingChange = onDrawingChange
         uiViewController.onZoomChange = onZoomChange
-        uiViewController.canBeginPagePan = canBeginPagePan
+        uiViewController.isPagePanEnabled = isPagePanEnabled
         uiViewController.onPagePan = onPagePan
         controller.onZoomChange = onZoomChange
         controller.canvasView = uiViewController.canvasView
